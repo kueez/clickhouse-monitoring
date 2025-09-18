@@ -101,15 +101,22 @@ export async function ClusterNodesStatus({ className }: { className?: string }) 
   const totalNodes = data.length
   const errorNodes = data.filter(node => node.errors_count > 0).length
   const localNodes = data.filter(node => node.is_local === 1).length
+  
+  // Calculate cluster-wide averages
+  const avgMemoryUsage = data.reduce((sum, node) => sum + node.memory_usage_percent, 0) / totalNodes
+  const avgDiskUsage = data.reduce((sum, node) => sum + node.disk_usage_percent, 0) / totalNodes
+  const avgCpuLoad = data.reduce((sum, node) => sum + node.cpu_usage, 0) / totalNodes
+  const totalMemoryGB = data.reduce((sum, node) => sum + node.memory_total, 0) / (1024 * 1024 * 1024)
+  const totalDiskTB = data.reduce((sum, node) => sum + node.disk_total, 0) / (1024 * 1024 * 1024 * 1024)
 
   return (
     <Card className={cn('', className)}>
-      <CardHeader className="pb-0">
+      <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <div>
             <CardTitle className="text-sm">Cluster Nodes</CardTitle>
             <CardDescription className="text-xs">
-              {totalNodes} nodes ({localNodes} local)
+              {totalNodes} nodes • {totalMemoryGB.toFixed(0)}GB RAM • {totalDiskTB.toFixed(1)}TB storage
               {errorNodes > 0 && ` • ${errorNodes} with errors`}
             </CardDescription>
           </div>
@@ -130,6 +137,22 @@ export async function ClusterNodesStatus({ className }: { className?: string }) 
         </div>
       </CardHeader>
       <CardContent className="pt-0">
+        {/* Cluster Summary KPIs */}
+        <div className="grid grid-cols-3 gap-4 mb-4 p-3 bg-muted/30 rounded-lg">
+          <div className="text-center">
+            <div className="text-lg font-semibold">{avgMemoryUsage.toFixed(1)}%</div>
+            <div className="text-xs text-muted-foreground">Avg Memory</div>
+          </div>
+          <div className="text-center">
+            <div className="text-lg font-semibold">{avgDiskUsage.toFixed(1)}%</div>
+            <div className="text-xs text-muted-foreground">Avg Disk</div>
+          </div>
+          <div className="text-center">
+            <div className="text-lg font-semibold">{avgCpuLoad.toFixed(2)}</div>
+            <div className="text-xs text-muted-foreground">Avg Load</div>
+          </div>
+        </div>
+
         <div className="space-y-3">
           {data.map((node, index) => (
             <NodeStatusItem key={`${node.host_name}-${index}`} node={node} />
@@ -179,36 +202,83 @@ function NodeStatusItem({ node }: { node: NodeStatusData }) {
         )}
       </div>
       
-      <div className="grid grid-cols-3 gap-2 text-xs">
+      <div className="grid grid-cols-3 gap-3 text-xs">
         <div className="space-y-1">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">RAM</span>
-            <span>{node.memory_usage_percent}%</span>
+          <div className="flex justify-between items-center">
+            <span className="text-muted-foreground">Memory</span>
+            <span className={cn(
+              "font-medium",
+              node.memory_usage_percent >= 90 ? "text-red-600" : 
+              node.memory_usage_percent >= 80 ? "text-yellow-600" : 
+              "text-green-600"
+            )}>
+              {node.memory_usage_percent}%
+            </span>
           </div>
-          <Progress value={node.memory_usage_percent} className="h-1" />
-          <div className="text-xs text-muted-foreground">
+          <Progress 
+            value={node.memory_usage_percent} 
+            className={cn(
+              "h-2",
+              node.memory_usage_percent >= 90 ? "bg-red-100 [&>div]:bg-red-500" : 
+              node.memory_usage_percent >= 80 ? "bg-yellow-100 [&>div]:bg-yellow-500" : 
+              "bg-green-100 [&>div]:bg-green-500"
+            )} 
+          />
+          <div className="text-[10px] text-muted-foreground">
             {node.readable_memory_used} / {node.readable_memory_total}
           </div>
         </div>
 
         <div className="space-y-1">
-          <div className="flex justify-between">
+          <div className="flex justify-between items-center">
             <span className="text-muted-foreground">Disk</span>
-            <span>{node.disk_usage_percent}%</span>
+            <span className={cn(
+              "font-medium",
+              node.disk_usage_percent >= 90 ? "text-red-600" : 
+              node.disk_usage_percent >= 80 ? "text-yellow-600" : 
+              "text-green-600"
+            )}>
+              {node.disk_usage_percent}%
+            </span>
           </div>
-          <Progress value={node.disk_usage_percent} className="h-1" />
-          <div className="text-xs text-muted-foreground">
+          <Progress 
+            value={node.disk_usage_percent} 
+            className={cn(
+              "h-2",
+              node.disk_usage_percent >= 90 ? "bg-red-100 [&>div]:bg-red-500" : 
+              node.disk_usage_percent >= 80 ? "bg-yellow-100 [&>div]:bg-yellow-500" : 
+              "bg-green-100 [&>div]:bg-green-500"
+            )} 
+          />
+          <div className="text-[10px] text-muted-foreground">
             {node.readable_disk_used} / {node.readable_disk_total}
           </div>
         </div>
 
         <div className="space-y-1">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Load</span>
-            <span>{node.cpu_usage.toFixed(2)}</span>
+          <div className="flex justify-between items-center">
+            <span className="text-muted-foreground">Load 1m</span>
+            <span className={cn(
+              "font-medium",
+              node.cpu_usage >= 4 ? "text-red-600" : 
+              node.cpu_usage >= 2 ? "text-yellow-600" : 
+              "text-green-600"
+            )}>
+              {node.cpu_usage.toFixed(2)}
+            </span>
           </div>
-          <Progress value={Math.min(node.cpu_usage * 25, 100)} className="h-1" />
-          <div className="text-xs text-muted-foreground">Load Average</div>
+          <Progress 
+            value={Math.min(node.cpu_usage * 20, 100)} 
+            className={cn(
+              "h-2",
+              node.cpu_usage >= 4 ? "bg-red-100 [&>div]:bg-red-500" : 
+              node.cpu_usage >= 2 ? "bg-yellow-100 [&>div]:bg-yellow-500" : 
+              "bg-green-100 [&>div]:bg-green-500"
+            )} 
+          />
+          <div className="text-[10px] text-muted-foreground">
+            CPU Load Average
+          </div>
         </div>
       </div>
     </div>

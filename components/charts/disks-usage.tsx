@@ -2,57 +2,72 @@ import { type ChartProps } from '@/components/charts/chart-props'
 import { AreaChart } from '@/components/generic-charts/area'
 import { ChartCard } from '@/components/generic-charts/chart-card'
 import { fetchData } from '@/lib/clickhouse'
-import { applyInterval } from '@/lib/clickhouse-query'
 import { cn } from '@/lib/utils'
 
 export async function ChartDisksUsage({
-  title = 'Disks Usage over last 30 days',
-  interval = 'toStartOfDay',
+  title = 'Disk usage growth by node (last 24 hours)',
+  interval = 'toStartOfHour',
   className,
   chartClassName,
-  lastHours = 24 * 30,
+  lastHours = 24,
   ...props
 }: ChartProps) {
   const query = `
-    WITH CAST(sumMap(map(metric, value)), 'Map(LowCardinality(String), UInt32)') AS map
     SELECT
-        ${applyInterval(interval, 'event_time')},
-        map['DiskAvailable_default'] as DiskAvailable_default,
-        map['DiskUsed_default'] as DiskUsed_default,
-        formatReadableSize(DiskAvailable_default) as readable_DiskAvailable_default,
-        formatReadableSize(DiskUsed_default) as readable_DiskUsed_default
-    FROM merge(system, '^asynchronous_metric_log')
+      toStartOfHour(event_time) AS event_time,
+      hostName() AS host,
+      sum(size_in_bytes) AS DiskUsed
+    FROM clusterAllReplicas('cluster', 'system', 'part_log')
     WHERE event_time >= (now() - toIntervalHour(${lastHours}))
-    GROUP BY 1
-    ORDER BY 1 ASC
+      AND event_type = 'NewPart'
+    GROUP BY event_time, host
+    ORDER BY event_time ASC
   `
 
-  const { data } = await fetchData<
-    {
-      event_time: string
-      DiskAvailable_default: number
-      DiskUsed_default: number
-      readable_DiskAvailable_default: string
-      readable_DiskUsed_default: string
-    }[]
-  >({ query })
+  try {
+    const { data } = await fetchData<
+      { event_time: string; host: string; DiskUsed: number | string }[]
+    >({ query })
 
-  return (
-    <ChartCard title={title} className={className} sql={query} data={data || []}>
-      <AreaChart
-        className={cn('h-52', chartClassName)}
-        data={data || []}
-        index="event_time"
-        categories={['DiskAvailable_default', 'DiskUsed_default']}
-        readableColumns={[
-          'readable_DiskAvailable_default',
-          'readable_DiskUsed_default',
-        ]}
-        stack
-        {...props}
-      />
-    </ChartCard>
-  )
+    // Simplify host names for better display and ensure DiskUsed is a number
+    const processedData = (data || []).map(row => ({
+      ...row,
+      host: row.host.replace('chi-clickhouse-cluster-0-', 'node-').replace('-0', ''),
+      DiskUsed: typeof row.DiskUsed === 'string' ? parseInt(row.DiskUsed, 10) : row.DiskUsed
+    }))
+
+    const hosts = Array.from(new Set(processedData.map((d) => d.host))).sort()
+    const grouped = new Map<string, Record<string, number | string>>()
+    for (const row of processedData) {
+      const key = row.event_time
+      if (!grouped.has(key)) grouped.set(key, { event_time: row.event_time })
+      grouped.get(key)![row.host] = row.DiskUsed
+    }
+    const series = Array.from(grouped.values())
+
+    return (
+      <ChartCard title={title} className={className} sql={query} data={data || []}>
+        <AreaChart
+          className={cn('h-52', chartClassName)}
+          data={series}
+          index="event_time"
+          categories={hosts}
+          stack
+          valueFormatter={undefined}
+          {...props}
+        />
+      </ChartCard>
+    )
+  } catch (error) {
+    console.error('ChartDisksUsage error:', error)
+    return (
+      <ChartCard title={title} className={className} sql={query} data={[]}>
+        <div className="flex items-center justify-center h-52 text-muted-foreground">
+          Error loading disk usage data: {error instanceof Error ? error.message : 'Unknown error'}
+        </div>
+      </ChartCard>
+    )
+  }
 }
 
 export default ChartDisksUsage

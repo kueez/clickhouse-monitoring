@@ -1,7 +1,7 @@
 import { ClickHouseInfo } from '@/components/overview-charts/clickhouse-info'
+import { ClusterDiskUsage } from '@/components/overview-charts/cluster-disk-usage'
 import { ClusterNodesStatus } from '@/components/overview-charts/cluster-nodes-status'
 import { DatabaseTableCount } from '@/components/overview-charts/database-table-count'
-import { DiskSize } from '@/components/overview-charts/disk-size'
 import { RunningQueries } from '@/components/overview-charts/running-queries'
 import { cn } from '@/lib/utils'
 
@@ -17,7 +17,7 @@ export async function OverviewCharts({ className }: { className?: string }) {
       <RunningQueries />
       <DatabaseTableCount />
       <ClickHouseInfo hostName version uptime />
-      <DiskSize />
+      <ClusterDiskUsage />
       <div className="md:col-span-2 lg:col-span-4">
         <ClusterNodesStatus />
       </div>
