@@ -30,16 +30,16 @@ export async function ClusterDiskUsage({ className }: { className?: string }) {
       SELECT
         hostName() AS host_name,
         sum(total_space - free_space) AS used_space,
-        sum(total_space) AS total_space
+        sum(total_space) AS node_total_space
       FROM clusterAllReplicas('cluster', 'system', 'disks')
       GROUP BY hostName()
     )
     SELECT
       sum(used_space) AS total_used_space,
-      sum(total_space) AS total_space,
-      if(sum(total_space) > 0, round(100.0 * sum(used_space) / sum(total_space), 1), 0) AS usage_percent,
+      sum(node_total_space) AS total_space,
+      if(sum(node_total_space) > 0, round(100.0 * sum(used_space) / sum(node_total_space), 1), 0) AS usage_percent,
       formatReadableSize(sum(used_space)) AS readable_used_space,
-      formatReadableSize(sum(total_space)) AS readable_total_space,
+      formatReadableSize(sum(node_total_space)) AS readable_total_space,
       count() AS node_count
     FROM disk_stats
   `

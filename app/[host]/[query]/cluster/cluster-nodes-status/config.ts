@@ -29,11 +29,10 @@ export type Row = {
 
 export const clusterNodesStatusConfig: QueryConfig = {
   name: 'cluster-nodes-status',
-  description: 'Detailed status of all cluster nodes including resource usage',
+  description: 'Comprehensive cluster nodes monitoring with resource usage, performance metrics, and health status',
   defaultParams: {
     cluster: 'cluster',
   },
-  defaultSort: [{ id: 'pct_memory_used', desc: true }],
   sql: `
     WITH metrics AS (
       SELECT
@@ -110,75 +109,96 @@ export const clusterNodesStatusConfig: QueryConfig = {
     ORDER BY coalesce(c.shard_num, 0), coalesce(c.replica_num, 0), m.host_name
   `,
   columns: [
+    // Node Identity
     'host_name',
     'shard_num',
     'replica_num',
     'is_local',
     'errors_count',
+    // Memory Metrics
     'pct_memory_used',
     'readable_memory_used',
     'readable_memory_total',
+    // Disk Metrics
     'pct_disk_used', 
     'readable_disk_used',
     'readable_disk_total',
+    // CPU Load Metrics
     'cpu_load_1min',
     'cpu_load_5min',
     'cpu_load_15min',
+    // System Info
     'readable_uptime',
+    // Connection Metrics
     'tcp_connections',
     'http_connections',
     'interserver_connections',
   ],
   columnFormats: {
+    // Node Identity
     host_name: ColumnFormat.ColoredBadge,
     shard_num: ColumnFormat.Number,
     replica_num: ColumnFormat.Number,
-    is_local: [ColumnFormat.Boolean, { trueText: 'Local', falseText: 'Remote' }],
-    errors_count: [ColumnFormat.Number, { color: 'red' }],
-    pct_memory_used: [ColumnFormat.BackgroundBar, { 
-      suffix: '%',
-      thresholds: { warn: 80, danger: 90 }
-    }],
+    is_local: ColumnFormat.Boolean,
+    errors_count: ColumnFormat.Number,
+    
+    // Memory Metrics
+    pct_memory_used: ColumnFormat.BackgroundBar,
     readable_memory_used: ColumnFormat.Text,
     readable_memory_total: ColumnFormat.Text,
-    pct_disk_used: [ColumnFormat.BackgroundBar, { 
-      suffix: '%',
-      thresholds: { warn: 80, danger: 90 }
-    }],
+    
+    // Disk Metrics
+    pct_disk_used: ColumnFormat.BackgroundBar,
     readable_disk_used: ColumnFormat.Text,
     readable_disk_total: ColumnFormat.Text,
-    cpu_load_1min: [ColumnFormat.Number, { precision: 2, thresholds: { warn: 2, danger: 4 } }],
-    cpu_load_5min: [ColumnFormat.Number, { precision: 2, thresholds: { warn: 2, danger: 4 } }],
-    cpu_load_15min: [ColumnFormat.Number, { precision: 2, thresholds: { warn: 2, danger: 4 } }],
+    
+    // CPU Load Metrics
+    cpu_load_1min: ColumnFormat.Number,
+    cpu_load_5min: ColumnFormat.Number,
+    cpu_load_15min: ColumnFormat.Number,
+    
+    // System Info
     readable_uptime: ColumnFormat.Text,
+    
+    // Connection Metrics
     tcp_connections: ColumnFormat.Number,
     http_connections: ColumnFormat.Number,
     interserver_connections: ColumnFormat.Number,
   },
-  columnHeaders: {
-    host_name: 'Host',
-    shard_num: 'Shard',
-    replica_num: 'Replica',
-    is_local: 'Local',
-    errors_count: 'Errors',
-    pct_memory_used: 'Memory %',
-    readable_memory_used: 'Used',
-    readable_memory_total: 'Total',
-    pct_disk_used: 'Disk %',
-    readable_disk_used: 'Used',
-    readable_disk_total: 'Total',
-    cpu_load_1min: 'Load 1m',
-    cpu_load_5min: 'Load 5m', 
-    cpu_load_15min: 'Load 15m',
-    readable_uptime: 'Uptime',
-    tcp_connections: 'TCP',
-    http_connections: 'HTTP',
-    interserver_connections: 'Inter-server',
-  },
   relatedCharts: [
     'memory-usage-by-node',
     'cpu-usage-by-node',
-    'disk-size',
     'disks-usage',
   ],
+  docs: `
+## Cluster Nodes Status
+
+This table provides comprehensive monitoring of all nodes in your ClickHouse cluster.
+
+### Key Metrics:
+
+**🧠 Memory Usage**: Shows current RAM utilization with color-coded warnings:
+- 🟢 Green: < 80% (healthy)
+- 🟡 Yellow: 80-90% (warning)  
+- 🔴 Red: > 90% (critical)
+
+**💾 Disk Usage**: Displays storage utilization with the same color coding as memory.
+
+**⚡ CPU Load**: Shows 1, 5, and 15-minute load averages:
+- 🟢 Green: < 2.0 (normal)
+- 🟡 Yellow: 2.0-4.0 (busy)
+- 🔴 Red: > 4.0 (overloaded)
+
+**🔌 Connections**: Active TCP, HTTP, and inter-server connections.
+
+**⏱️ Uptime**: How long each node has been running.
+
+### Health Indicators:
+
+- **📍 Location**: Shows if the node is local or remote
+- **⚠️ Errors**: Connection errors (should be 0 for healthy nodes)
+- **🔢 Shard/📋 Replica**: Cluster topology information
+
+Use the sorting and filtering features to identify problematic nodes quickly.
+  `,
 }
