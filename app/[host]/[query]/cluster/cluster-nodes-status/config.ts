@@ -31,100 +31,89 @@ export const clusterNodesStatusConfig: QueryConfig = {
   name: 'cluster-nodes-status',
   description: 'Detailed status of all cluster nodes including resource usage',
   sql: `
-    WITH cluster_nodes AS (
-      SELECT DISTINCT
-        host_name,
-        host_address,
-        shard_num,
-        replica_num,
-        is_local,
-        errors_count
-      FROM system.clusters
+    WITH chosen_cluster AS (
+      SELECT if(countIf(cluster = {cluster:String}) > 0, {cluster:String}, any(cluster)) AS cluster FROM system.clusters
     ),
-    node_metrics AS (
+    nodes AS (
       SELECT
-        hostName() as current_host,
-        -- Memory metrics
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'MemoryResident'), 
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'CGroupMemoryUsed'),
-          0
-        ) as memory_used,
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'OSMemoryTotal'),
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'CGroupMemoryLimit'),
-          1
-        ) as memory_total,
-        -- Disk metrics from default disk
-        COALESCE(
-          (SELECT total_space - free_space FROM system.disks WHERE name = 'default' LIMIT 1),
-          0
-        ) as disk_used,
-        COALESCE(
-          (SELECT total_space FROM system.disks WHERE name = 'default' LIMIT 1),
-          1
-        ) as disk_total,
-        -- CPU load averages
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'LoadAverage1'),
-          0
-        ) as cpu_load_1min,
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'LoadAverage5'),
-          0
-        ) as cpu_load_5min,
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'LoadAverage15'),
-          0
-        ) as cpu_load_15min,
-        -- System uptime
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'Uptime'),
-          0
-        ) as uptime_seconds,
-        -- Connection counts
-        COALESCE(
-          (SELECT value FROM system.metrics WHERE metric = 'TCPConnection'),
-          0
-        ) as tcp_connections,
-        COALESCE(
-          (SELECT value FROM system.metrics WHERE metric = 'HTTPConnection'),
-          0
-        ) as http_connections,
-        COALESCE(
-          (SELECT value FROM system.metrics WHERE metric = 'InterserverConnection'),
-          0
-        ) as interserver_connections
+        c.host_name,
+        c.host_address,
+        any(c.shard_num) AS shard_num,
+        any(c.replica_num) AS replica_num,
+        max(c.errors_count) AS errors_count,
+        arrayElement(splitByChar('.', c.host_name), 1) AS host_short
+      FROM system.clusters AS c
+      WHERE c.cluster = (SELECT cluster FROM chosen_cluster)
+      GROUP BY c.host_name, c.host_address
+    ),
+    am AS (
+      SELECT
+        arrayElement(splitByChar('.', hostName()), 1) AS host_short,
+        metric,
+        value
+      FROM clusterAllReplicas((SELECT cluster FROM chosen_cluster), system.asynchronous_metrics)
+      WHERE metric IN ('MemoryResident','CGroupMemoryUsed','OSMemoryTotal','CGroupMemoryLimit','LoadAverage1')
+    ),
+    am_agg AS (
+      SELECT
+        host_short,
+        coalesce(maxIf(value, metric = 'MemoryResident'), maxIf(value, metric = 'CGroupMemoryUsed'), 0) AS memory_used,
+        coalesce(maxIf(value, metric = 'OSMemoryTotal'), maxIf(value, metric = 'CGroupMemoryLimit'), 1) AS memory_total,
+        maxIf(value, metric = 'LoadAverage1') AS cpu_usage
+      FROM am
+      GROUP BY host_short
+    ),
+    sm AS (
+      SELECT
+        arrayElement(splitByChar('.', hostName()), 1) AS host_short,
+        metric,
+        value
+      FROM clusterAllReplicas((SELECT cluster FROM chosen_cluster), system.metrics)
+      WHERE metric IN ('MemoryTracking')
+    ),
+    sm_agg AS (
+      SELECT host_short, maxIf(value, metric = 'MemoryTracking') AS memory_used_sm
+      FROM sm
+      GROUP BY host_short
+    ),
+    dk AS (
+      SELECT
+        arrayElement(splitByChar('.', hostName()), 1) AS host_short,
+        sum(total_space - free_space) AS disk_used,
+        sum(total_space) AS disk_total
+      FROM clusterAllReplicas((SELECT cluster FROM chosen_cluster), system.disks)
+      GROUP BY host_short
     )
-    SELECT 
-      cn.host_name,
-      cn.host_address,
-      cn.shard_num,
-      cn.replica_num,
-      cn.is_local,
-      cn.errors_count,
-      -- For local node, get actual metrics; for remote nodes, show as unavailable
-      CASE WHEN cn.is_local = 1 THEN nm.memory_used ELSE 0 END as memory_used,
-      CASE WHEN cn.is_local = 1 THEN nm.memory_total ELSE 1 END as memory_total,
-      CASE WHEN cn.is_local = 1 THEN round(100.0 * nm.memory_used / nm.memory_total, 1) ELSE 0 END as memory_usage_percent,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.memory_used) ELSE 'N/A' END as readable_memory_used,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.memory_total) ELSE 'N/A' END as readable_memory_total,
-      CASE WHEN cn.is_local = 1 THEN nm.disk_used ELSE 0 END as disk_used,
-      CASE WHEN cn.is_local = 1 THEN nm.disk_total ELSE 1 END as disk_total,
-      CASE WHEN cn.is_local = 1 THEN round(100.0 * nm.disk_used / nm.disk_total, 1) ELSE 0 END as disk_usage_percent,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.disk_used) ELSE 'N/A' END as readable_disk_used,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.disk_total) ELSE 'N/A' END as readable_disk_total,
-      CASE WHEN cn.is_local = 1 THEN nm.cpu_load_1min ELSE 0 END as cpu_load_1min,
-      CASE WHEN cn.is_local = 1 THEN nm.cpu_load_5min ELSE 0 END as cpu_load_5min,
-      CASE WHEN cn.is_local = 1 THEN nm.cpu_load_15min ELSE 0 END as cpu_load_15min,
-      CASE WHEN cn.is_local = 1 THEN nm.uptime_seconds ELSE 0 END as uptime_seconds,
-      CASE WHEN cn.is_local = 1 THEN formatReadableTimeDelta(nm.uptime_seconds) ELSE 'N/A' END as readable_uptime,
-      CASE WHEN cn.is_local = 1 THEN nm.tcp_connections ELSE 0 END as tcp_connections,
-      CASE WHEN cn.is_local = 1 THEN nm.http_connections ELSE 0 END as http_connections,
-      CASE WHEN cn.is_local = 1 THEN nm.interserver_connections ELSE 0 END as interserver_connections
-    FROM cluster_nodes cn
-    CROSS JOIN node_metrics nm
-    ORDER BY cn.shard_num, cn.replica_num
+    SELECT
+      n.host_name,
+      n.host_address,
+      n.shard_num,
+      n.replica_num,
+      (n.host_short = arrayElement(splitByChar('.', FQDN()), 1)) AS is_local,
+      n.errors_count,
+      coalesce(a.memory_used, s.memory_used_sm, 0) AS memory_used,
+      nullIf(a.memory_total, 0) AS memory_total,
+      if(memory_total > 0, round(100.0 * memory_used / memory_total, 1), 0) AS memory_usage_percent,
+      formatReadableSize(memory_used) AS readable_memory_used,
+      ifNull(formatReadableSize(memory_total), 'N/A') AS readable_memory_total,
+      coalesce(d.disk_used, 0) AS disk_used,
+      coalesce(d.disk_total, 1) AS disk_total,
+      round(100.0 * d.disk_used / d.disk_total, 1) AS disk_usage_percent,
+      formatReadableSize(coalesce(d.disk_used, 0)) AS readable_disk_used,
+      formatReadableSize(coalesce(d.disk_total, 0)) AS readable_disk_total,
+      a.cpu_usage AS cpu_load_1min,
+      a.cpu_usage AS cpu_load_5min,
+      a.cpu_usage AS cpu_load_15min,
+      0 AS uptime_seconds,
+      '' AS readable_uptime,
+      0 AS tcp_connections,
+      0 AS http_connections,
+      0 AS interserver_connections
+    FROM nodes n
+    LEFT JOIN am_agg a USING host_short
+    LEFT JOIN sm_agg s USING host_short
+    LEFT JOIN dk d USING host_short
+    ORDER BY n.shard_num, n.replica_num, n.host_name
   `,
   columns: [
     'host_name',
@@ -152,10 +141,10 @@ export const clusterNodesStatusConfig: QueryConfig = {
     host_address: ColumnFormat.Code,
     shard_num: ColumnFormat.Number,
     replica_num: ColumnFormat.Number,
-    is_local: [ColumnFormat.Boolean, { trueText: 'Local', falseText: 'Remote' }],
-    errors_count: [ColumnFormat.Number, { color: 'red' }],
-    memory_usage_percent: [ColumnFormat.BackgroundBar, { suffix: '%' }],
-    disk_usage_percent: [ColumnFormat.BackgroundBar, { suffix: '%' }],
+    is_local: ColumnFormat.Boolean,
+    errors_count: ColumnFormat.Number,
+    memory_usage_percent: ColumnFormat.Number,
+    disk_usage_percent: ColumnFormat.Number,
     cpu_load_1min: ColumnFormat.Number,
     cpu_load_5min: ColumnFormat.Number,
     cpu_load_15min: ColumnFormat.Number,

@@ -31,6 +31,8 @@ import { replicasConfig } from './tables/replicas'
 import { replicationQueueConfig } from './tables/replication-queue'
 import { tablesOverviewConfig } from './tables/tables-overview'
 import { viewRefreshesConfig } from './tables/view-refreshes'
+import { clusterNodesStatusConfig } from './cluster/cluster-nodes-status/config'
+import { clusterTableStatusConfig } from './cluster/cluster-table-status/config'
 
 export const queries: Array<QueryConfig> = [
   // Tables
@@ -74,6 +76,10 @@ export const queries: Array<QueryConfig> = [
   zookeeperConfig,
   errorsConfig,
   pageViewsConfig,
+
+  // Cluster
+  clusterNodesStatusConfig,
+  clusterTableStatusConfig,
 ]
 
 export const getQueryConfigByName = cache(

@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 interface NodeStatusData {
   host_name: string
   host_address: string
+  fqdn: string
   shard_num: number
   replica_num: number
   memory_used: number
@@ -37,67 +38,46 @@ interface NodeStatusData {
 
 export async function ClusterNodesStatus({ className }: { className?: string }) {
   const query = `
-    WITH cluster_nodes AS (
-      SELECT DISTINCT
-        host_name,
-        host_address,
-        shard_num,
-        replica_num,
-        is_local,
-        errors_count
-      FROM system.clusters
-    ),
-    node_metrics AS (
+    WITH metrics AS (
       SELECT
-        hostName() as current_host,
-        -- Memory metrics
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'MemoryResident'), 
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'CGroupMemoryUsed'),
-          0
-        ) as memory_used,
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'OSMemoryTotal'),
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'CGroupMemoryLimit'),
-          1
-        ) as memory_total,
-        -- Disk metrics from default disk
-        COALESCE(
-          (SELECT total_space - free_space FROM system.disks WHERE name = 'default' LIMIT 1),
-          0
-        ) as disk_used,
-        COALESCE(
-          (SELECT total_space FROM system.disks WHERE name = 'default' LIMIT 1),
-          1
-        ) as disk_total,
-        -- CPU usage (approximate from recent metrics)
-        COALESCE(
-          (SELECT value FROM system.asynchronous_metrics WHERE metric = 'LoadAverage1'),
-          0
-        ) as cpu_usage
+        hostName() AS host_name,
+        maxIf(value, metric = 'MemoryResident') AS memory_used,
+        maxIf(value, metric = 'OSMemoryTotal') AS memory_total,
+        maxIf(value, metric = 'LoadAverage1') AS cpu_usage
+      FROM clusterAllReplicas('cluster', 'system', 'asynchronous_metrics')
+      WHERE metric IN ('MemoryResident', 'OSMemoryTotal', 'LoadAverage1')
+      GROUP BY hostName()
+    ),
+    disk_metrics AS (
+      SELECT
+        hostName() AS host_name,
+        sum(total_space - free_space) AS disk_used,
+        sum(total_space) AS disk_total
+      FROM clusterAllReplicas('cluster', 'system', 'disks')
+      GROUP BY hostName()
     )
-    SELECT 
-      cn.host_name,
-      cn.host_address,
-      cn.shard_num,
-      cn.replica_num,
-      cn.is_local,
-      cn.errors_count,
-      -- For local node, get actual metrics; for remote nodes, show as unavailable
-      CASE WHEN cn.is_local = 1 THEN nm.memory_used ELSE 0 END as memory_used,
-      CASE WHEN cn.is_local = 1 THEN nm.memory_total ELSE 1 END as memory_total,
-      CASE WHEN cn.is_local = 1 THEN round(100.0 * nm.memory_used / nm.memory_total, 1) ELSE 0 END as memory_usage_percent,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.memory_used) ELSE 'N/A' END as readable_memory_used,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.memory_total) ELSE 'N/A' END as readable_memory_total,
-      CASE WHEN cn.is_local = 1 THEN nm.disk_used ELSE 0 END as disk_used,
-      CASE WHEN cn.is_local = 1 THEN nm.disk_total ELSE 1 END as disk_total,
-      CASE WHEN cn.is_local = 1 THEN round(100.0 * nm.disk_used / nm.disk_total, 1) ELSE 0 END as disk_usage_percent,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.disk_used) ELSE 'N/A' END as readable_disk_used,
-      CASE WHEN cn.is_local = 1 THEN formatReadableSize(nm.disk_total) ELSE 'N/A' END as readable_disk_total,
-      CASE WHEN cn.is_local = 1 THEN nm.cpu_usage ELSE 0 END as cpu_usage
-    FROM cluster_nodes cn
-    CROSS JOIN node_metrics nm
-    ORDER BY cn.shard_num, cn.replica_num
+    SELECT
+      m.host_name,
+      '' AS host_address,
+      m.host_name AS fqdn,
+      0 AS shard_num,
+      0 AS replica_num,
+      1 AS is_local,
+      0 AS errors_count,
+      m.memory_used,
+      m.memory_total,
+      if(m.memory_total > 0, round(100.0 * m.memory_used / m.memory_total, 1), 0) AS memory_usage_percent,
+      formatReadableSize(m.memory_used) AS readable_memory_used,
+      formatReadableSize(m.memory_total) AS readable_memory_total,
+      coalesce(d.disk_used, 0) AS disk_used,
+      coalesce(d.disk_total, 1) AS disk_total,
+      if(d.disk_total > 0, round(100.0 * d.disk_used / d.disk_total, 1), 0) AS disk_usage_percent,
+      formatReadableSize(coalesce(d.disk_used, 0)) AS readable_disk_used,
+      formatReadableSize(coalesce(d.disk_total, 1)) AS readable_disk_total,
+      m.cpu_usage
+    FROM metrics m
+    LEFT JOIN disk_metrics d USING (host_name)
+    ORDER BY m.host_name
   `
 
   const { data } = await fetchData<NodeStatusData[]>({ query })
@@ -151,22 +131,17 @@ export async function ClusterNodesStatus({ className }: { className?: string }) 
       </CardHeader>
       <CardContent className="pt-0">
         <div className="space-y-3">
-          {data.slice(0, 3).map((node, index) => (
+          {data.map((node, index) => (
             <NodeStatusItem key={`${node.host_name}-${index}`} node={node} />
           ))}
-          {data.length > 3 && (
-            <div className="flex items-center justify-between pt-2 border-t">
-              <span className="text-xs text-muted-foreground">
-                +{data.length - 3} more nodes
-              </span>
-              <Link
-                className="text-muted-foreground hover:text-foreground text-sm"
-                href={await getScopedLink('/clusters')}
-              >
-                View all →
-              </Link>
-            </div>
-          )}
+          <div className="flex items-center justify-end pt-2 border-t">
+            <Link
+              className="text-muted-foreground hover:text-foreground text-sm"
+              href={await getScopedLink('/cluster-nodes-status')}
+            >
+              View all →
+            </Link>
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -176,8 +151,9 @@ export async function ClusterNodesStatus({ className }: { className?: string }) 
 function NodeStatusItem({ node }: { node: NodeStatusData }) {
   const isLocal = node.is_local === 1
   const hasErrors = node.errors_count > 0
-  const displayName =
-    node.host_name === 'localhost' || node.host_name === '127.0.0.1'
+  const displayName = isLocal
+    ? node.fqdn || node.host_address || node.host_name
+    : node.host_name === 'localhost' || node.host_name === '127.0.0.1'
       ? node.host_address
       : node.host_name
 
@@ -203,46 +179,38 @@ function NodeStatusItem({ node }: { node: NodeStatusData }) {
         )}
       </div>
       
-      {isLocal ? (
-        <div className="grid grid-cols-3 gap-2 text-xs">
-          <div className="space-y-1">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">RAM</span>
-              <span>{node.memory_usage_percent}%</span>
-            </div>
-            <Progress value={node.memory_usage_percent} className="h-1" />
-            <div className="text-xs text-muted-foreground">
-              {node.readable_memory_used} / {node.readable_memory_total}
-            </div>
+      <div className="grid grid-cols-3 gap-2 text-xs">
+        <div className="space-y-1">
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">RAM</span>
+            <span>{node.memory_usage_percent}%</span>
           </div>
-          
-          <div className="space-y-1">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Disk</span>
-              <span>{node.disk_usage_percent}%</span>
-            </div>
-            <Progress value={node.disk_usage_percent} className="h-1" />
-            <div className="text-xs text-muted-foreground">
-              {node.readable_disk_used} / {node.readable_disk_total}
-            </div>
-          </div>
-          
-          <div className="space-y-1">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Load</span>
-              <span>{node.cpu_usage.toFixed(2)}</span>
-            </div>
-            <Progress value={Math.min(node.cpu_usage * 25, 100)} className="h-1" />
-            <div className="text-xs text-muted-foreground">
-              Load Average
-            </div>
+          <Progress value={node.memory_usage_percent} className="h-1" />
+          <div className="text-xs text-muted-foreground">
+            {node.readable_memory_used} / {node.readable_memory_total}
           </div>
         </div>
-      ) : (
-        <div className="text-xs text-muted-foreground">
-          Remote node - metrics not available
+
+        <div className="space-y-1">
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">Disk</span>
+            <span>{node.disk_usage_percent}%</span>
+          </div>
+          <Progress value={node.disk_usage_percent} className="h-1" />
+          <div className="text-xs text-muted-foreground">
+            {node.readable_disk_used} / {node.readable_disk_total}
+          </div>
         </div>
-      )}
+
+        <div className="space-y-1">
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">Load</span>
+            <span>{node.cpu_usage.toFixed(2)}</span>
+          </div>
+          <Progress value={Math.min(node.cpu_usage * 25, 100)} className="h-1" />
+          <div className="text-xs text-muted-foreground">Load Average</div>
+        </div>
+      </div>
     </div>
   )
 }

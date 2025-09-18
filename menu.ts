@@ -294,6 +294,13 @@ export const menuItemsConfig: MenuItem[] = [
             icon: ServerIcon,
             countSql: `SELECT COUNT() FROM system.clusters`,
           },
+          {
+            title: 'Cluster Table Status',
+            href: '/cluster-table-status?cluster=cluster',
+            description:
+              'Presence and row-count consistency of tables across replicas',
+            icon: TableIcon,
+          },
         ],
       },
       {
