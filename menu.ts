@@ -28,6 +28,7 @@ import {
   Grid2x2CheckIcon,
   HardDriveIcon,
   RollerCoasterIcon,
+  ServerIcon,
   ShieldAlertIcon,
   UngroupIcon,
   UnplugIcon,
@@ -277,6 +278,23 @@ export const menuItemsConfig: MenuItem[] = [
         description:
           'Information about clusters available in the config file and the servers in them',
         icon: UngroupIcon,
+        items: [
+          {
+            title: 'Cluster Overview',
+            href: '/clusters',
+            description:
+              'Information about clusters available in the config file and the servers in them',
+            icon: UngroupIcon,
+          },
+          {
+            title: 'Cluster Nodes Status',
+            href: '/cluster-nodes-status',
+            description:
+              'Detailed status of all cluster nodes including CPU, memory, and disk usage',
+            icon: ServerIcon,
+            countSql: `SELECT COUNT() FROM system.clusters`,
+          },
+        ],
       },
       {
         title: 'Zookeeper',

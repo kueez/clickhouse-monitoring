@@ -1,4 +1,5 @@
 import { ClickHouseInfo } from '@/components/overview-charts/clickhouse-info'
+import { ClusterNodesStatus } from '@/components/overview-charts/cluster-nodes-status'
 import { DatabaseTableCount } from '@/components/overview-charts/database-table-count'
 import { DiskSize } from '@/components/overview-charts/disk-size'
 import { RunningQueries } from '@/components/overview-charts/running-queries'
@@ -9,7 +10,7 @@ export async function OverviewCharts({ className }: { className?: string }) {
     <div
       className={cn(
         'grid grid-cols-1 gap-4',
-        'md:grid-cols-3 lg:grid-cols-4',
+        'md:grid-cols-2 lg:grid-cols-4',
         className
       )}
     >
@@ -17,6 +18,9 @@ export async function OverviewCharts({ className }: { className?: string }) {
       <DatabaseTableCount />
       <ClickHouseInfo hostName version uptime />
       <DiskSize />
+      <div className="md:col-span-2 lg:col-span-4">
+        <ClusterNodesStatus />
+      </div>
     </div>
   )
 }
