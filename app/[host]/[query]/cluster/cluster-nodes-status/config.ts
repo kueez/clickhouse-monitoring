@@ -30,90 +30,81 @@ export type Row = {
 export const clusterNodesStatusConfig: QueryConfig = {
   name: 'cluster-nodes-status',
   description: 'Detailed status of all cluster nodes including resource usage',
+  defaultParams: {
+    cluster: 'cluster',
+  },
   sql: `
-    WITH chosen_cluster AS (
-      SELECT if(countIf(cluster = {cluster:String}) > 0, {cluster:String}, any(cluster)) AS cluster FROM system.clusters
-    ),
-    nodes AS (
+    WITH metrics AS (
       SELECT
-        c.host_name,
-        c.host_address,
-        any(c.shard_num) AS shard_num,
-        any(c.replica_num) AS replica_num,
-        max(c.errors_count) AS errors_count,
-        arrayElement(splitByChar('.', c.host_name), 1) AS host_short
-      FROM system.clusters AS c
-      WHERE c.cluster = (SELECT cluster FROM chosen_cluster)
-      GROUP BY c.host_name, c.host_address
+        hostName() AS host_name,
+        maxIf(value, metric = 'MemoryResident') AS memory_used,
+        maxIf(value, metric = 'OSMemoryTotal') AS memory_total,
+        maxIf(value, metric = 'LoadAverage1') AS cpu_load_1min,
+        maxIf(value, metric = 'LoadAverage5') AS cpu_load_5min,
+        maxIf(value, metric = 'LoadAverage15') AS cpu_load_15min,
+        maxIf(value, metric = 'Uptime') AS uptime_seconds
+      FROM clusterAllReplicas({cluster:String}, 'system', 'asynchronous_metrics')
+      WHERE metric IN ('MemoryResident', 'OSMemoryTotal', 'LoadAverage1', 'LoadAverage5', 'LoadAverage15', 'Uptime')
+      GROUP BY hostName()
     ),
-    am AS (
+    disk_metrics AS (
       SELECT
-        arrayElement(splitByChar('.', hostName()), 1) AS host_short,
-        metric,
-        value
-      FROM clusterAllReplicas((SELECT cluster FROM chosen_cluster), system.asynchronous_metrics)
-      WHERE metric IN ('MemoryResident','CGroupMemoryUsed','OSMemoryTotal','CGroupMemoryLimit','LoadAverage1')
-    ),
-    am_agg AS (
-      SELECT
-        host_short,
-        coalesce(maxIf(value, metric = 'MemoryResident'), maxIf(value, metric = 'CGroupMemoryUsed'), 0) AS memory_used,
-        coalesce(maxIf(value, metric = 'OSMemoryTotal'), maxIf(value, metric = 'CGroupMemoryLimit'), 1) AS memory_total,
-        maxIf(value, metric = 'LoadAverage1') AS cpu_usage
-      FROM am
-      GROUP BY host_short
-    ),
-    sm AS (
-      SELECT
-        arrayElement(splitByChar('.', hostName()), 1) AS host_short,
-        metric,
-        value
-      FROM clusterAllReplicas((SELECT cluster FROM chosen_cluster), system.metrics)
-      WHERE metric IN ('MemoryTracking')
-    ),
-    sm_agg AS (
-      SELECT host_short, maxIf(value, metric = 'MemoryTracking') AS memory_used_sm
-      FROM sm
-      GROUP BY host_short
-    ),
-    dk AS (
-      SELECT
-        arrayElement(splitByChar('.', hostName()), 1) AS host_short,
+        hostName() AS host_name,
         sum(total_space - free_space) AS disk_used,
         sum(total_space) AS disk_total
-      FROM clusterAllReplicas((SELECT cluster FROM chosen_cluster), system.disks)
-      GROUP BY host_short
+      FROM clusterAllReplicas({cluster:String}, 'system', 'disks')
+      GROUP BY hostName()
+    ),
+    connection_metrics AS (
+      SELECT
+        hostName() AS host_name,
+        maxIf(value, metric = 'TCPConnection') AS tcp_connections,
+        maxIf(value, metric = 'HTTPConnection') AS http_connections,
+        maxIf(value, metric = 'InterserverConnection') AS interserver_connections
+      FROM clusterAllReplicas({cluster:String}, 'system', 'metrics')
+      WHERE metric IN ('TCPConnection', 'HTTPConnection', 'InterserverConnection')
+      GROUP BY hostName()
+    ),
+    cluster_info AS (
+      SELECT
+        host_name,
+        host_address,
+        shard_num,
+        replica_num,
+        errors_count
+      FROM system.clusters
+      WHERE cluster = {cluster:String}
     )
     SELECT
-      n.host_name,
-      n.host_address,
-      n.shard_num,
-      n.replica_num,
-      (n.host_short = arrayElement(splitByChar('.', FQDN()), 1)) AS is_local,
-      n.errors_count,
-      coalesce(a.memory_used, s.memory_used_sm, 0) AS memory_used,
-      nullIf(a.memory_total, 0) AS memory_total,
-      if(memory_total > 0, round(100.0 * memory_used / memory_total, 1), 0) AS memory_usage_percent,
-      formatReadableSize(memory_used) AS readable_memory_used,
-      ifNull(formatReadableSize(memory_total), 'N/A') AS readable_memory_total,
+      coalesce(c.host_name, m.host_name) AS host_name,
+      coalesce(c.host_address, '') AS host_address,
+      coalesce(c.shard_num, 0) AS shard_num,
+      coalesce(c.replica_num, 0) AS replica_num,
+      (m.host_name = hostName()) AS is_local,
+      coalesce(c.errors_count, 0) AS errors_count,
+      m.memory_used,
+      m.memory_total,
+      if(m.memory_total > 0, round(100.0 * m.memory_used / m.memory_total, 1), 0) AS memory_usage_percent,
+      formatReadableSize(m.memory_used) AS readable_memory_used,
+      formatReadableSize(m.memory_total) AS readable_memory_total,
       coalesce(d.disk_used, 0) AS disk_used,
       coalesce(d.disk_total, 1) AS disk_total,
-      round(100.0 * d.disk_used / d.disk_total, 1) AS disk_usage_percent,
+      if(d.disk_total > 0, round(100.0 * d.disk_used / d.disk_total, 1), 0) AS disk_usage_percent,
       formatReadableSize(coalesce(d.disk_used, 0)) AS readable_disk_used,
-      formatReadableSize(coalesce(d.disk_total, 0)) AS readable_disk_total,
-      a.cpu_usage AS cpu_load_1min,
-      a.cpu_usage AS cpu_load_5min,
-      a.cpu_usage AS cpu_load_15min,
-      0 AS uptime_seconds,
-      '' AS readable_uptime,
-      0 AS tcp_connections,
-      0 AS http_connections,
-      0 AS interserver_connections
-    FROM nodes n
-    LEFT JOIN am_agg a USING host_short
-    LEFT JOIN sm_agg s USING host_short
-    LEFT JOIN dk d USING host_short
-    ORDER BY n.shard_num, n.replica_num, n.host_name
+      formatReadableSize(coalesce(d.disk_total, 1)) AS readable_disk_total,
+      coalesce(m.cpu_load_1min, 0) AS cpu_load_1min,
+      coalesce(m.cpu_load_5min, 0) AS cpu_load_5min,
+      coalesce(m.cpu_load_15min, 0) AS cpu_load_15min,
+      coalesce(m.uptime_seconds, 0) AS uptime_seconds,
+      if(m.uptime_seconds > 0, formatReadableTimeDelta(m.uptime_seconds), 'N/A') AS readable_uptime,
+      coalesce(cn.tcp_connections, 0) AS tcp_connections,
+      coalesce(cn.http_connections, 0) AS http_connections,
+      coalesce(cn.interserver_connections, 0) AS interserver_connections
+    FROM metrics m
+    LEFT JOIN disk_metrics d USING (host_name)
+    LEFT JOIN connection_metrics cn USING (host_name)
+    LEFT JOIN cluster_info c USING (host_name)
+    ORDER BY coalesce(c.shard_num, 0), coalesce(c.replica_num, 0), m.host_name
   `,
   columns: [
     'host_name',
