@@ -1,4 +1,4 @@
-import { CodeIcon, ServerIcon } from 'lucide-react'
+import { AlertTriangle, CheckCircle, CodeIcon, ServerIcon, TrendingUp } from 'lucide-react'
 import Link from 'next/link'
 
 import { DialogSQL } from '@/components/dialog-sql'
@@ -102,23 +102,59 @@ export async function ClusterNodesStatus({ className }: { className?: string }) 
   const errorNodes = data.filter(node => node.errors_count > 0).length
   const localNodes = data.filter(node => node.is_local === 1).length
   
-  // Calculate cluster-wide averages
+  // Calculate cluster-wide averages and health
   const avgMemoryUsage = data.reduce((sum, node) => sum + node.memory_usage_percent, 0) / totalNodes
   const avgDiskUsage = data.reduce((sum, node) => sum + node.disk_usage_percent, 0) / totalNodes
   const avgCpuLoad = data.reduce((sum, node) => sum + node.cpu_usage, 0) / totalNodes
   const totalMemoryGB = data.reduce((sum, node) => sum + node.memory_total, 0) / (1024 * 1024 * 1024)
   const totalDiskTB = data.reduce((sum, node) => sum + node.disk_total, 0) / (1024 * 1024 * 1024 * 1024)
+  
+  // Health indicators
+  const highMemoryNodes = data.filter(node => node.memory_usage_percent >= 80).length
+  const highDiskNodes = data.filter(node => node.disk_usage_percent >= 80).length
+  const highCpuNodes = data.filter(node => node.cpu_usage >= 2).length
+  
+  const getClusterHealthStatus = () => {
+    if (errorNodes > 0) return { icon: AlertTriangle, color: 'text-red-600', status: 'Critical' }
+    if (highMemoryNodes > 0 || highDiskNodes > 0 || highCpuNodes > 0) return { icon: AlertTriangle, color: 'text-yellow-600', status: 'Warning' }
+    return { icon: CheckCircle, color: 'text-green-600', status: 'Healthy' }
+  }
+  
+  const healthStatus = getClusterHealthStatus()
 
   return (
     <Card className={cn('', className)}>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="text-sm">Cluster Nodes</CardTitle>
-            <CardDescription className="text-xs">
+          <div className="flex-1">
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-sm">Cluster Nodes</CardTitle>
+              <div className="flex items-center gap-1">
+                <healthStatus.icon className={cn("h-4 w-4", healthStatus.color)} />
+                <span className={cn("text-xs font-medium", healthStatus.color)}>
+                  {healthStatus.status}
+                </span>
+              </div>
+            </div>
+            <CardDescription className="text-xs mt-1">
               {totalNodes} nodes • {totalMemoryGB.toFixed(0)}GB RAM • {totalDiskTB.toFixed(1)}TB storage
-              {errorNodes > 0 && ` • ${errorNodes} with errors`}
             </CardDescription>
+            {(errorNodes > 0 || highMemoryNodes > 0 || highDiskNodes > 0 || highCpuNodes > 0) && (
+              <div className="text-xs text-muted-foreground mt-1 space-y-0.5">
+                {errorNodes > 0 && (
+                  <div className="text-red-600">⚠ {errorNodes} nodes with errors</div>
+                )}
+                {highMemoryNodes > 0 && (
+                  <div className="text-yellow-600">⚠ {highMemoryNodes} nodes high memory (≥80%)</div>
+                )}
+                {highDiskNodes > 0 && (
+                  <div className="text-yellow-600">⚠ {highDiskNodes} nodes high disk (≥80%)</div>
+                )}
+                {highCpuNodes > 0 && (
+                  <div className="text-yellow-600">⚠ {highCpuNodes} nodes high CPU (≥2.0)</div>
+                )}
+              </div>
+            )}
           </div>
           <DialogSQL
             sql={query}
@@ -140,29 +176,71 @@ export async function ClusterNodesStatus({ className }: { className?: string }) 
         {/* Cluster Summary KPIs */}
         <div className="grid grid-cols-3 gap-4 mb-4 p-3 bg-muted/30 rounded-lg">
           <div className="text-center">
-            <div className="text-lg font-semibold">{avgMemoryUsage.toFixed(1)}%</div>
+            <div className="flex items-center justify-center gap-1">
+              <span className={cn(
+                "text-lg font-semibold",
+                avgMemoryUsage >= 90 ? "text-red-600" : 
+                avgMemoryUsage >= 80 ? "text-yellow-600" : 
+                "text-green-600"
+              )}>
+                {avgMemoryUsage.toFixed(1)}%
+              </span>
+              {highMemoryNodes > 0 && <TrendingUp className="h-3 w-3 text-yellow-600" />}
+            </div>
             <div className="text-xs text-muted-foreground">Avg Memory</div>
+            {highMemoryNodes > 0 && (
+              <div className="text-[10px] text-yellow-600">{highMemoryNodes} high</div>
+            )}
           </div>
           <div className="text-center">
-            <div className="text-lg font-semibold">{avgDiskUsage.toFixed(1)}%</div>
+            <div className="flex items-center justify-center gap-1">
+              <span className={cn(
+                "text-lg font-semibold",
+                avgDiskUsage >= 90 ? "text-red-600" : 
+                avgDiskUsage >= 80 ? "text-yellow-600" : 
+                "text-green-600"
+              )}>
+                {avgDiskUsage.toFixed(1)}%
+              </span>
+              {highDiskNodes > 0 && <TrendingUp className="h-3 w-3 text-yellow-600" />}
+            </div>
             <div className="text-xs text-muted-foreground">Avg Disk</div>
+            {highDiskNodes > 0 && (
+              <div className="text-[10px] text-yellow-600">{highDiskNodes} high</div>
+            )}
           </div>
           <div className="text-center">
-            <div className="text-lg font-semibold">{avgCpuLoad.toFixed(2)}</div>
+            <div className="flex items-center justify-center gap-1">
+              <span className={cn(
+                "text-lg font-semibold",
+                avgCpuLoad >= 4 ? "text-red-600" : 
+                avgCpuLoad >= 2 ? "text-yellow-600" : 
+                "text-green-600"
+              )}>
+                {avgCpuLoad.toFixed(2)}
+              </span>
+              {highCpuNodes > 0 && <TrendingUp className="h-3 w-3 text-yellow-600" />}
+            </div>
             <div className="text-xs text-muted-foreground">Avg Load</div>
+            {highCpuNodes > 0 && (
+              <div className="text-[10px] text-yellow-600">{highCpuNodes} high</div>
+            )}
           </div>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2">
           {data.map((node, index) => (
             <NodeStatusItem key={`${node.host_name}-${index}`} node={node} />
           ))}
-          <div className="flex items-center justify-end pt-2 border-t">
+          <div className="flex items-center justify-between pt-3 border-t">
+            <div className="text-xs text-muted-foreground">
+              {data.length} nodes displayed
+            </div>
             <Link
-              className="text-muted-foreground hover:text-foreground text-sm"
+              className="text-muted-foreground hover:text-foreground text-sm flex items-center gap-1"
               href={await getScopedLink('/cluster-nodes-status')}
             >
-              View all →
+              View detailed table →
             </Link>
           </div>
         </div>
@@ -180,23 +258,39 @@ function NodeStatusItem({ node }: { node: NodeStatusData }) {
       ? node.host_address
       : node.host_name
 
+  // Determine node health status
+  const getNodeHealthColor = () => {
+    if (hasErrors) return "border-red-200 bg-red-50/50"
+    if (node.memory_usage_percent >= 80 || node.disk_usage_percent >= 80 || node.cpu_usage >= 2) {
+      return "border-yellow-200 bg-yellow-50/50"
+    }
+    return "border-green-200 bg-green-50/50"
+  }
+
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
+    <div className={cn("p-3 rounded-lg border", getNodeHealthColor())}>
+      <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <ServerIcon className={cn(
-            "size-3",
-            hasErrors ? "text-destructive" : isLocal ? "text-green-500" : "text-muted-foreground"
+            "size-4",
+            hasErrors ? "text-red-600" : 
+            isLocal ? "text-green-600" : 
+            "text-blue-600"
           )} />
           <span className="text-sm font-medium truncate" title={displayName}>
             {displayName}
           </span>
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs px-2 py-0.5 rounded bg-muted text-muted-foreground">
             S{node.shard_num}R{node.replica_num}
           </span>
+          {isLocal && (
+            <span className="text-xs px-2 py-0.5 rounded bg-green-100 text-green-700">
+              Local
+            </span>
+          )}
         </div>
         {hasErrors && (
-          <span className="text-xs text-destructive bg-destructive/10 px-2 py-1 rounded">
+          <span className="text-xs text-red-600 bg-red-100 px-2 py-1 rounded">
             {node.errors_count} errors
           </span>
         )}
