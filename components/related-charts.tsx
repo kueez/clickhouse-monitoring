@@ -76,7 +76,7 @@ export async function RelatedCharts({
         // |       chart3        |
         // -----------------------
         if (charts.length > 2 && i === charts.length - 1 && col === 2) {
-          className = 'auto-cols-max'
+          className = 'md:col-span-2'
           console.debug(
             `${name} add classname ${className} due to this chart is at the end of the row`
           )
