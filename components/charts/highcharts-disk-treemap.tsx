@@ -275,7 +275,7 @@ export function HighchartsDiskTreemap({
       name: 'Disk Usage',
       allowTraversingTree: true,
       alternateStartingDirection: true,
-      animation: false,
+      animation: true,
       colorByPoint: true,
       dataLabels: {
         format: '{point.name}',
@@ -301,7 +301,8 @@ export function HighchartsDiskTreemap({
         level: 2, // Table level
         dataLabels: {
           enabled: true,
-          inside: false
+        borderWidth: 1,
+        inside: false
         }
       }],
       data: treemapData,
