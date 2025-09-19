@@ -290,8 +290,9 @@ export function HighchartsDiskTreemap({
   const chartOptions: Highcharts.Options = {
     chart: {
       type: 'treemap',
-      height: 400,
+      height: chartClassName === 'h-64' ? 256 : 600, // Much larger height
       backgroundColor: 'transparent',
+      margin: [10, 10, 10, 10], // Minimal margins to maximize chart area
     },
     title: {
       text: '',
@@ -307,17 +308,17 @@ export function HighchartsDiskTreemap({
         align: 'center',
         verticalAlign: 'middle',
         style: {
-          fontSize: '14px',
+          fontSize: '18px',
           fontWeight: 'bold',
           color: 'white',
-          textOutline: '1px black',
+          textOutline: '2px black',
         },
         formatter: function() {
           const point = (this as any).point
           return `<b>${point.name}</b><br/>${point.readable_size || ''}`
         },
       },
-      borderWidth: 2,
+      borderWidth: 3,
       borderColor: '#FFFFFF',
       data: treemapData,
       point: {
@@ -353,7 +354,7 @@ export function HighchartsDiskTreemap({
   return (
     <ChartCard
       title={displayTitle}
-      className={className}
+      className={`${className} mb-6`}
       data={rawData}
     >
       {zoomedDatabase && (
@@ -369,7 +370,7 @@ export function HighchartsDiskTreemap({
           </button>
         </div>
       )}
-      <div className={chartClassName}>
+      <div className={chartClassName} style={{ minHeight: '620px' }}>
         <HighchartsReact
           highcharts={Highcharts}
           options={chartOptions}
