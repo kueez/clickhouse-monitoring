@@ -105,6 +105,14 @@ export const tablesOverviewConfig: QueryConfig = {
   clickhouseSettings: {
     allow_experimental_analyzer: 0,
   },
+  relatedCharts: [
+    [
+      'disk-space-treemap',
+      {
+        title: 'Disk Space Usage Hierarchy',
+      },
+    ],
+  ],
   sortingFns: {
     compressed: 'sort_column_using_actual_value',
     uncompressed: 'sort_column_using_actual_value',
