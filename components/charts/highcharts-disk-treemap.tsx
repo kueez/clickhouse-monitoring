@@ -7,7 +7,6 @@ import HighchartsReact from 'highcharts-react-official'
 
 import { type ChartProps } from '@/components/charts/chart-props'
 import { ChartCard } from '@/components/generic-charts/chart-card'
-import { fetchData } from '@/lib/clickhouse'
 import { ChartSkeleton } from '@/components/skeleton'
 
 interface DiskSpaceRow {
@@ -114,98 +113,29 @@ export function HighchartsDiskTreemap({
     const fetchChartData = async () => {
       try {
         setLoading(true)
-        const query = `
-          WITH
-            database_totals AS (
-              SELECT
-                database,
-                sum(bytes_on_disk) AS database_size,
-                formatReadableSize(sum(bytes_on_disk)) AS readable_database_size,
-                row_number() OVER (ORDER BY sum(bytes_on_disk) DESC) AS database_rank
-              FROM system.parts
-              WHERE active = 1
-                AND database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')
-              GROUP BY database
-            ),
-            table_totals AS (
-              SELECT
-                database,
-                table,
-                sum(bytes_on_disk) AS table_size,
-                formatReadableSize(sum(bytes_on_disk)) AS readable_table_size,
-                row_number() OVER (
-                  PARTITION BY database 
-                  ORDER BY sum(bytes_on_disk) DESC
-                ) AS table_rank
-              FROM system.parts
-              WHERE active = 1
-                AND database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')
-              GROUP BY database, table
-            )
-          SELECT
-            t.database,
-            t.table,
-            t.table_size,
-            t.readable_table_size,
-            d.database_size,
-            d.readable_database_size,
-            d.database_rank,
-            t.table_rank
-          FROM table_totals AS t
-          INNER JOIN database_totals AS d ON t.database = d.database
-          WHERE d.database_rank <= 8
-            AND t.table_rank <= 10
-          ORDER BY d.database_rank, t.table_rank
-        `
-
-        console.log('Fetching real ClickHouse data...')
-        const { data } = await fetchData<DiskSpaceRow[]>({
-          query,
-          clickhouse_settings: {
-            max_execution_time: 300,
-          },
-        })
-
+        
+        console.log('Fetching real ClickHouse data via API...')
+        const response = await fetch(`/api/disk-usage?hostId=0`)
+        
+        if (!response.ok) {
+          const errorData = await response.json()
+          throw new Error(errorData.error || `HTTP ${response.status}`)
+        }
+        
+        const result = await response.json()
+        const data = result.data as DiskSpaceRow[]
+        
         console.log('Real ClickHouse data received:', data)
+        console.log('Number of rows:', data?.length || 0)
+        if (data && data.length > 0) {
+          console.log('Sample row:', data[0])
+        }
         setRawData(data || [])
         setError(null)
       } catch (err) {
-        console.log('Data fetch failed, using fallback mock data:', err)
-        // Fallback to mock data if real data fails
-        const fallbackData: DiskSpaceRow[] = [
-          {
-            database: 'production',
-            table: 'users',
-            table_size: 1500000000,
-            readable_table_size: '1.5 GB',
-            database_size: 5000000000,
-            readable_database_size: '5.0 GB',
-            database_rank: 1,
-            table_rank: 1
-          },
-          {
-            database: 'analytics',
-            table: 'events',
-            table_size: 2500000000,
-            readable_table_size: '2.5 GB',
-            database_size: 3500000000,
-            readable_database_size: '3.5 GB',
-            database_rank: 2,
-            table_rank: 1
-          },
-          {
-            database: 'logs',
-            table: 'access_logs',
-            table_size: 800000000,
-            readable_table_size: '800 MB',
-            database_size: 1200000000,
-            readable_database_size: '1.2 GB',
-            database_rank: 3,
-            table_rank: 1
-          }
-        ]
-        setRawData(fallbackData)
-        setError(null) // Don't show error, just use fallback
+        console.error('ClickHouse data fetch failed:', err)
+        setError(err instanceof Error ? err.message : 'Failed to fetch data from ClickHouse')
+        setRawData([])
       } finally {
         setLoading(false)
       }
