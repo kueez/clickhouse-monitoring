@@ -29,11 +29,11 @@ export const clusterTableStatusConfig: QueryConfig = {
       max(multiIf(_shard_num = 1, 1, 0)) AS node_1,
       max(multiIf(_shard_num = 2, 1, 0)) AS node_2,
       max(multiIf(_shard_num = 3, 1, 0)) AS node_3,
-      NOT least(
+      least(
         max(multiIf(_shard_num = 1, 1, 0)),
         max(multiIf(_shard_num = 2, 1, 0)),
         max(multiIf(_shard_num = 3, 1, 0))
-      ) AS missing,
+      ) AS Valid_for_all_replicas,
       min(total_rows) AS min_rows,
       max(total_rows) AS max_rows,
       '' AS separator,
@@ -53,7 +53,7 @@ export const clusterTableStatusConfig: QueryConfig = {
     'node_1',
     'node_2',
     'node_3',
-    'missing',
+    'Valid_for_all_replicas',
     'min_rows',
     'max_rows',
     'separator',
@@ -67,7 +67,7 @@ export const clusterTableStatusConfig: QueryConfig = {
     node_1: ColumnFormat.Boolean,
     node_2: ColumnFormat.Boolean,
     node_3: ColumnFormat.Boolean,
-    missing: [ColumnFormat.Boolean, { trueText: 'Missing', falseText: 'OK' }],
+    Valid_for_all_replicas: [ColumnFormat.Boolean, { trueText: 'OK', falseText: 'Missing' }],
     min_rows: ColumnFormat.Number,
     max_rows: ColumnFormat.Number,
     node_1_rows: ColumnFormat.Number,
