@@ -107,9 +107,9 @@ export const tablesOverviewConfig: QueryConfig = {
   },
   relatedCharts: [
     [
-      'disk-space-treemap',
+      'highcharts-disk-treemap',
       {
-        title: 'Disk Space Usage Hierarchy',
+        title: 'Disk Space Usage - Interactive Treemap',
       },
     ],
   ],

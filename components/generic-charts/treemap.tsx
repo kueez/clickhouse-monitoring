@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/chart'
 import { formatReadableSize } from '@/lib/format-readable'
 import { binding, cn } from '@/lib/utils'
+import { useState } from 'react'
 
 export interface TreemapData {
   name: string
@@ -177,7 +178,7 @@ export function Treemap({
         data={processedData}
         dataKey="size"
         stroke="#fff"
-        content={renderCustomizedContent}
+        content={renderCustomizedContent as any}
         {...props}
       >
         {showTooltip && <ChartTooltip content={<CustomTooltip />} />}

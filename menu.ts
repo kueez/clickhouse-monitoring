@@ -112,6 +112,12 @@ export const menuItemsConfig: MenuItem[] = [
         icon: Grid2x2CheckIcon,
       },
       {
+        title: 'Disk Space Treemap',
+        href: '/disk-treemap',
+        description: 'Interactive treemap visualization of disk space usage',
+        icon: HardDriveIcon,
+      },
+      {
         title: 'Distributed DDL Queue',
         href: '/distributed-ddl-queue',
         countSql: `SELECT COUNT() FROM system.distributed_ddl_queue WHERE status != 'Finished'`,

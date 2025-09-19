@@ -212,10 +212,10 @@ export const fetchData = async <
     const duration = (end.getTime() - start.getTime()) / 1000
     let rows: number = 0
 
-    console.debug(
-      `--> Query (${query_id}, host: ${clientConfig.host}):`,
-      effectiveQuery.replace(/(\n|\s+)/g, ' ').replace(/\s+/g, ' ')
-    )
+    // console.debug(
+    //   `--> Query (${query_id}, host: ${clientConfig.host}):`,
+    //   effectiveQuery.replace(/(\n|\s+)/g, ' ').replace(/\s+/g, ' ')
+    // )
 
     if (data === null) {
       rows = -1
@@ -231,13 +231,13 @@ export const fetchData = async <
       rows = data.rows as number
     }
 
-    console.debug(
-      `<-- Response (${query_id}):`,
-      rows,
-      `rows in`,
-      duration,
-      's\n'
-    )
+    // console.debug(
+    //   `<-- Response (${query_id}):`,
+    //   rows,
+    //   `rows in`,
+    //   duration,
+    //   's\n'
+    // )
 
     const metadata = {
       queryId: query_id,
