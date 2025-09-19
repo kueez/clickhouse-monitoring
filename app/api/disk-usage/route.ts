@@ -8,6 +8,13 @@ export async function GET(request: NextRequest) {
 
     const query = `
       WITH
+        disk_totals AS (
+          SELECT
+            sum(total_space) AS total_disk_space,
+            sum(free_space) AS total_free_space,
+            formatReadableSize(sum(free_space)) AS readable_free_space
+          FROM system.disks
+        ),
         database_totals AS (
           SELECT
             database,
@@ -35,19 +42,38 @@ export async function GET(request: NextRequest) {
           GROUP BY database, table
         )
       SELECT
-        t.database,
-        t.table,
-        t.table_size,
-        t.readable_table_size,
-        d.database_size,
-        d.readable_database_size,
-        d.database_rank,
-        t.table_rank
+        t.database AS database,
+        t.table AS table,
+        t.table_size AS table_size,
+        t.readable_table_size AS readable_table_size,
+        d.database_size AS database_size,
+        d.readable_database_size AS readable_database_size,
+        d.database_rank AS database_rank,
+        t.table_rank AS table_rank,
+        disk.total_free_space AS total_free_space,
+        disk.readable_free_space AS readable_free_space
       FROM table_totals AS t
       INNER JOIN database_totals AS d ON t.database = d.database
-      WHERE d.database_rank <= 8
+      CROSS JOIN disk_totals AS disk
+      WHERE d.database_rank <= 7
         AND t.table_rank <= 10
-      ORDER BY d.database_rank, t.table_rank
+      
+      UNION ALL
+      
+      SELECT
+        'freespace' AS database,
+        'available' AS table,
+        disk.total_free_space AS table_size,
+        disk.readable_free_space AS readable_table_size,
+        disk.total_free_space AS database_size,
+        disk.readable_free_space AS readable_database_size,
+        999 AS database_rank,
+        1 AS table_rank,
+        disk.total_free_space AS total_free_space,
+        disk.readable_free_space AS readable_free_space
+      FROM disk_totals AS disk
+      
+      ORDER BY database_rank, table_rank
     `
 
     const { data, metadata, error } = await fetchData({

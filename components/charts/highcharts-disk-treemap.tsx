@@ -18,14 +18,16 @@ interface DiskSpaceRow {
   readable_database_size: string
   database_rank: number
   table_rank: number
+  total_free_space?: number | string
+  readable_free_space?: string
 }
 
 interface TreemapDataPoint {
-  id: string
+  id?: string
   name: string
   parent?: string
-  value: number
-  readable_size: string
+  value?: number
+  readable_size?: string
   database?: string
   table?: string
   color?: string
@@ -108,36 +110,43 @@ export function HighchartsDiskTreemap({
   useEffect(() => {
     if (!treemapLoaded) return
     
-    const fetchChartData = async () => {
-      try {
-        setLoading(true)
-        
-        console.log('Fetching real ClickHouse data via API...')
-        const response = await fetch(`/api/disk-usage?hostId=0`)
-        
-        if (!response.ok) {
-          const errorData = await response.json()
-          throw new Error(errorData.error || `HTTP ${response.status}`)
+      const fetchChartData = async () => {
+        try {
+          setLoading(true)
+          
+          console.log('Fetching real ClickHouse data via API...')
+          const response = await fetch(`/api/disk-usage?hostId=0`)
+          
+          if (!response.ok) {
+            const errorData = await response.json()
+            throw new Error(errorData.error || `HTTP ${response.status}`)
+          }
+          
+          const result = await response.json()
+          const data = result.data as DiskSpaceRow[]
+          
+          console.log('Real ClickHouse data received:', data)
+          console.log('Number of rows:', data?.length || 0)
+          if (data && data.length > 0) {
+            console.log('Sample row:', data[0])
+            console.log('All row keys:', Object.keys(data[0]))
+            
+            // Validate data structure
+            const invalidRows = data.filter(row => !row.database || !row.table)
+            if (invalidRows.length > 0) {
+              console.warn('Found rows with missing database/table:', invalidRows)
+            }
+          }
+          setRawData(data || [])
+          setError(null)
+        } catch (err) {
+          console.error('ClickHouse data fetch failed:', err)
+          setError(err instanceof Error ? err.message : 'Failed to fetch data from ClickHouse')
+          setRawData([])
+        } finally {
+          setLoading(false)
         }
-        
-        const result = await response.json()
-        const data = result.data as DiskSpaceRow[]
-        
-        console.log('Real ClickHouse data received:', data)
-        console.log('Number of rows:', data?.length || 0)
-        if (data && data.length > 0) {
-          console.log('Sample row:', data[0])
-        }
-        setRawData(data || [])
-        setError(null)
-      } catch (err) {
-        console.error('ClickHouse data fetch failed:', err)
-        setError(err instanceof Error ? err.message : 'Failed to fetch data from ClickHouse')
-        setRawData([])
-      } finally {
-        setLoading(false)
       }
-    }
 
     fetchChartData()
   }, [treemapLoaded]) // Refetch when modules load
@@ -151,66 +160,82 @@ export function HighchartsDiskTreemap({
     
     // First pass: Create database parent nodes (without values, like regions)
     data.forEach(row => {
-      if (!databaseMap.has(row.database)) {
+      // Handle both 'database' and 't.database' column names
+      const database = row.database || (row as any)['t.database']
+      if (!database) {
+        console.warn('Row missing database property:', row)
+        return
+      }
+      
+      if (!databaseMap.has(database)) {
+        const rank = typeof row.database_rank === 'string' ? parseInt(row.database_rank, 10) : row.database_rank
+        const color = getDatabaseColor(database, rank - 1)
+        console.log(`Database: ${database}, rank: ${rank}, color: ${color}`)
+        
         const databaseNode: TreemapDataPoint = {
-          id: row.database,
-          name: row.database,
-          color: getDatabaseColor(row.database_rank - 1),
+          id: database,
+          name: database.toUpperCase(), // Make database names uppercase like Norwegian example
+          color: color,
           // No value here - parent nodes get their size from children
         }
-        databaseMap.set(row.database, databaseNode)
+        databaseMap.set(database, databaseNode)
         treemapData.push(databaseNode)
       }
     })
     
     // Second pass: Create table child nodes (with values, like counties)
     data.forEach(row => {
+      // Handle both 'database' and 't.database' column names
+      const database = row.database || (row as any)['t.database']
+      const table = row.table
+      
+      if (!database || !table) {
+        console.warn('Row missing database or table property:', row)
+        return
+      }
+      
       const tableSize = typeof row.table_size === 'string' ? parseInt(row.table_size, 10) : row.table_size
       
       const tableNode: TreemapDataPoint = {
-        name: row.table,
-        parent: row.database,
+        id: `${database}-${table}`,
+        name: table,
+        parent: database,
         value: tableSize,
         readable_size: row.readable_table_size,
-        database: row.database,
-        table: row.table,
+        database: database,
+        table: table,
       }
       treemapData.push(tableNode)
     })
     
-    console.log('Hierarchical treemap data:', treemapData)
+    console.log('Hierarchical treemap data with colors:', treemapData)
+    console.log('Database nodes:', treemapData.filter(d => !d.parent))
+    console.log('Table nodes:', treemapData.filter(d => d.parent))
     return treemapData
   }
 
-  const getDatabaseColor = (index: number): string => {
-    const colors = ['#7cb5ec', '#434348', '#90ed7d', '#f7a35c', '#8085e9', '#f15c80', '#e4d354', '#2b908f', '#f45b5b', '#91e8e1']
+  const getDatabaseColor = (database: string, index: number): string => {
+    // Special color for freespace - light gray
+    if (database === 'freespace') {
+      return '#94a3b8' // Light gray for freespace
+    }
+    
+    // Darker, more saturated colors for better contrast with white text
+    const colors = [
+      '#2563eb', // Blue
+      '#dc2626', // Red  
+      '#16a34a', // Green
+      '#ea580c', // Orange
+      '#9333ea', // Purple
+      '#0891b2', // Cyan
+      '#ca8a04', // Yellow
+      '#be123c', // Rose
+      '#059669', // Emerald
+      '#7c3aed'  // Violet
+    ]
     return colors[index % colors.length]
   }
 
-  const getTableColor = (dbIndex: number, tableIndex: number): string => {
-    const baseColor = getDatabaseColor(dbIndex)
-    // Create variations of the database color for tables
-    const variations = [
-      baseColor,
-      adjustColorBrightness(baseColor, 0.3),
-      adjustColorBrightness(baseColor, -0.2),
-      adjustColorBrightness(baseColor, 0.15),
-      adjustColorBrightness(baseColor, -0.1),
-    ]
-    return variations[tableIndex % variations.length]
-  }
-
-  const adjustColorBrightness = (color: string, percent: number): string => {
-    // Simple brightness adjustment for hex colors
-    const num = parseInt(color.replace("#", ""), 16)
-    const amt = Math.round(2.55 * percent * 100)
-    const R = (num >> 16) + amt
-    const G = (num >> 8 & 0x00FF) + amt
-    const B = (num & 0x0000FF) + amt
-    return "#" + (0x1000000 + (R < 255 ? R < 1 ? 0 : R : 255) * 0x10000 +
-      (G < 255 ? G < 1 ? 0 : G : 255) * 0x100 +
-      (B < 255 ? B < 1 ? 0 : B : 255)).toString(16).slice(1)
-  }
 
   const displayTitle = title
 
@@ -229,13 +254,14 @@ export function HighchartsDiskTreemap({
   }
 
   const treemapData = transformData(rawData)
+  console.log('Final treemap data being passed to chart:', treemapData)
 
   const chartOptions: Highcharts.Options = {
     chart: {
       type: 'treemap',
-      height: chartClassName === 'h-64' ? 256 : 500,
+      height: chartClassName === 'h-64' ? 256 : 600,
       backgroundColor: 'transparent',
-      margin: [10, 10, 10, 10],
+      margin: [20, 20, 20, 20],
       animation: false,
     },
     title: {
@@ -250,56 +276,33 @@ export function HighchartsDiskTreemap({
       allowTraversingTree: true,
       alternateStartingDirection: true,
       animation: false,
+      colorByPoint: true,
       dataLabels: {
         format: '{point.name}',
         style: {
-          textOutline: 'none',
-          color: 'white',
-          fontWeight: 'bold',
+          textOutline: 'none'
         }
       },
-      borderColor: '#ffffff',
-      borderRadius: 3,
       levels: [{
         level: 1, // Database level
         layoutAlgorithm: 'sliceAndDice',
-        groupPadding: 4,
         dataLabels: {
+          headers: true,
           enabled: true,
           style: {
-            fontSize: '14px',
-            fontWeight: 'bold',
-            textTransform: 'uppercase',
-            color: 'white',
-            textOutline: '1px black',
-          },
-          formatter: function() {
-            const point = (this as any).point
-            return `${point.name}<br/>${point.readable_size || ''}`
-          },
+            fontSize: '0.6em',
+            fontWeight: 'normal',
+            textTransform: 'uppercase'
+          }
         },
         borderColor: '#333',
-        borderRadius: 3,
-        borderWidth: 2,
-        colorByPoint: true,
+        borderWidth: 1,
       }, {
         level: 2, // Table level
-        layoutAlgorithm: 'squarified',
         dataLabels: {
           enabled: true,
-          style: {
-            fontSize: '12px',
-            fontWeight: 'normal',
-            color: 'white',
-            textOutline: '1px black',
-          },
-          formatter: function() {
-            const point = (this as any).point
-            return `${point.name}<br/>${point.readable_size || ''}`
-          },
-        },
-        borderColor: '#ffffff',
-        borderWidth: 1,
+          inside: false
+        }
       }],
       data: treemapData,
     }],
@@ -325,7 +328,7 @@ export function HighchartsDiskTreemap({
       className={`${className} mb-6`}
       data={rawData}
     >
-      <div className={chartClassName} style={{ minHeight: '520px' }}>
+      <div className={chartClassName} style={{ minHeight: '640px' }}>
         <HighchartsReact
           highcharts={Highcharts}
           options={chartOptions}
