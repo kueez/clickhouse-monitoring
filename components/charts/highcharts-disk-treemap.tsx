@@ -37,8 +37,6 @@ export function HighchartsDiskTreemap({
   chartClassName,
   ...props
 }: ChartProps) {
-  const [zoomedDatabase, setZoomedDatabase] = useState<string | null>(null)
-  
   const [rawData, setRawData] = useState<DiskSpaceRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -142,47 +140,46 @@ export function HighchartsDiskTreemap({
     }
 
     fetchChartData()
-  }, [treemapLoaded, zoomedDatabase]) // Refetch when modules load or zoom state changes
+  }, [treemapLoaded]) // Refetch when modules load
 
-  // Transform data into Highcharts treemap format
+  // Transform data into hierarchical treemap format (like the Norwegian example)
   const transformData = (data: DiskSpaceRow[]): TreemapDataPoint[] => {
-    console.log('Transforming data - zoomedDatabase:', zoomedDatabase, 'data:', data)
+    console.log('Transforming data for hierarchical treemap:', data)
     
-    if (zoomedDatabase) {
-      // Show tables for the zoomed database
-      const filteredData = data.filter(row => row.database === zoomedDatabase)
-      console.log('Showing tables for database:', zoomedDatabase, filteredData)
+    const treemapData: TreemapDataPoint[] = []
+    const databaseMap = new Map<string, TreemapDataPoint>()
+    
+    // First pass: Create database parent nodes (without values, like regions)
+    data.forEach(row => {
+      if (!databaseMap.has(row.database)) {
+        const databaseNode: TreemapDataPoint = {
+          id: row.database,
+          name: row.database,
+          color: getDatabaseColor(row.database_rank - 1),
+          // No value here - parent nodes get their size from children
+        }
+        databaseMap.set(row.database, databaseNode)
+        treemapData.push(databaseNode)
+      }
+    })
+    
+    // Second pass: Create table child nodes (with values, like counties)
+    data.forEach(row => {
+      const tableSize = typeof row.table_size === 'string' ? parseInt(row.table_size, 10) : row.table_size
       
-      return filteredData.map((row, index) => ({
-        id: `table-${row.database}-${row.table}`,
+      const tableNode: TreemapDataPoint = {
         name: row.table,
-        value: typeof row.table_size === 'string' ? parseInt(row.table_size, 10) : row.table_size,
+        parent: row.database,
+        value: tableSize,
         readable_size: row.readable_table_size,
         database: row.database,
         table: row.table,
-        color: getDatabaseColor(index),
-      }))
-    } else {
-      // Show databases - aggregate by database
-      const databaseMap = new Map<string, TreemapDataPoint>()
-      
-      data.forEach(row => {
-        if (!databaseMap.has(row.database)) {
-          databaseMap.set(row.database, {
-            id: `database-${row.database}`,
-            name: row.database,
-            value: typeof row.database_size === 'string' ? parseInt(row.database_size, 10) : row.database_size,
-            readable_size: row.readable_database_size,
-            database: row.database,
-            color: getDatabaseColor(row.database_rank - 1),
-          })
-        }
-      })
-      
-      const result = Array.from(databaseMap.values())
-      console.log('Showing databases:', result)
-      return result
-    }
+      }
+      treemapData.push(tableNode)
+    })
+    
+    console.log('Hierarchical treemap data:', treemapData)
+    return treemapData
   }
 
   const getDatabaseColor = (index: number): string => {
@@ -192,14 +189,30 @@ export function HighchartsDiskTreemap({
 
   const getTableColor = (dbIndex: number, tableIndex: number): string => {
     const baseColor = getDatabaseColor(dbIndex)
-    // Create lighter variations of the database color for tables
-    const opacity = 0.6 + (tableIndex * 0.1)
-    return `${baseColor}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`
+    // Create variations of the database color for tables
+    const variations = [
+      baseColor,
+      adjustColorBrightness(baseColor, 0.3),
+      adjustColorBrightness(baseColor, -0.2),
+      adjustColorBrightness(baseColor, 0.15),
+      adjustColorBrightness(baseColor, -0.1),
+    ]
+    return variations[tableIndex % variations.length]
   }
 
-  const displayTitle = zoomedDatabase 
-    ? `${title} - ${zoomedDatabase} Tables`
-    : title
+  const adjustColorBrightness = (color: string, percent: number): string => {
+    // Simple brightness adjustment for hex colors
+    const num = parseInt(color.replace("#", ""), 16)
+    const amt = Math.round(2.55 * percent * 100)
+    const R = (num >> 16) + amt
+    const G = (num >> 8 & 0x00FF) + amt
+    const B = (num & 0x0000FF) + amt
+    return "#" + (0x1000000 + (R < 255 ? R < 1 ? 0 : R : 255) * 0x10000 +
+      (G < 255 ? G < 1 ? 0 : G : 255) * 0x100 +
+      (B < 255 ? B < 1 ? 0 : B : 255)).toString(16).slice(1)
+  }
+
+  const displayTitle = title
 
   if (loading || !treemapLoaded) {
     return <ChartSkeleton />
@@ -220,9 +233,10 @@ export function HighchartsDiskTreemap({
   const chartOptions: Highcharts.Options = {
     chart: {
       type: 'treemap',
-      height: chartClassName === 'h-64' ? 256 : 600, // Much larger height
+      height: chartClassName === 'h-64' ? 256 : 500,
       backgroundColor: 'transparent',
-      margin: [10, 10, 10, 10], // Minimal margins to maximize chart area
+      margin: [10, 10, 10, 10],
+      animation: false,
     },
     title: {
       text: '',
@@ -232,38 +246,62 @@ export function HighchartsDiskTreemap({
     },
     series: [{
       type: 'treemap',
-      layoutAlgorithm: 'squarified',
+      name: 'Disk Usage',
+      allowTraversingTree: true,
+      alternateStartingDirection: true,
+      animation: false,
       dataLabels: {
-        enabled: true,
-        align: 'center',
-        verticalAlign: 'middle',
+        format: '{point.name}',
         style: {
-          fontSize: '18px',
-          fontWeight: 'bold',
+          textOutline: 'none',
           color: 'white',
-          textOutline: '2px black',
-        },
-        formatter: function() {
-          const point = (this as any).point
-          return `<b>${point.name}</b><br/>${point.readable_size || ''}`
-        },
-      },
-      borderWidth: 3,
-      borderColor: '#FFFFFF',
-      data: treemapData,
-      point: {
-        events: {
-          click: function() {
-            const point = (this as any)
-            console.log('Clicked point:', point)
-            if (point.database && !point.table && !zoomedDatabase) {
-              // Clicked on a database, zoom in using React state
-              console.log('Zooming into database:', point.database)
-              setZoomedDatabase(point.database)
-            }
-          }
+          fontWeight: 'bold',
         }
-      }
+      },
+      borderColor: '#ffffff',
+      borderRadius: 3,
+      levels: [{
+        level: 1, // Database level
+        layoutAlgorithm: 'sliceAndDice',
+        groupPadding: 4,
+        dataLabels: {
+          enabled: true,
+          style: {
+            fontSize: '14px',
+            fontWeight: 'bold',
+            textTransform: 'uppercase',
+            color: 'white',
+            textOutline: '1px black',
+          },
+          formatter: function() {
+            const point = (this as any).point
+            return `${point.name}<br/>${point.readable_size || ''}`
+          },
+        },
+        borderColor: '#333',
+        borderRadius: 3,
+        borderWidth: 2,
+        colorByPoint: true,
+      }, {
+        level: 2, // Table level
+        layoutAlgorithm: 'squarified',
+        dataLabels: {
+          enabled: true,
+          style: {
+            fontSize: '12px',
+            fontWeight: 'normal',
+            color: 'white',
+            textOutline: '1px black',
+          },
+          formatter: function() {
+            const point = (this as any).point
+            return `${point.name}<br/>${point.readable_size || ''}`
+          },
+        },
+        borderColor: '#ffffff',
+        borderWidth: 1,
+      }],
+      data: treemapData,
     }],
     tooltip: {
       useHTML: true,
@@ -287,20 +325,7 @@ export function HighchartsDiskTreemap({
       className={`${className} mb-6`}
       data={rawData}
     >
-      {zoomedDatabase && (
-        <div className="mb-4">
-          <button 
-            onClick={() => {
-              console.log('Going back to databases view')
-              setZoomedDatabase(null)
-            }}
-            className="px-3 py-1 text-sm bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
-          >
-            ← Back to All Databases
-          </button>
-        </div>
-      )}
-      <div className={chartClassName} style={{ minHeight: '620px' }}>
+      <div className={chartClassName} style={{ minHeight: '520px' }}>
         <HighchartsReact
           highcharts={Highcharts}
           options={chartOptions}
