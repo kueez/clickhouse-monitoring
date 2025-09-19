@@ -41,6 +41,57 @@ export const menuItemsConfig: MenuItem[] = [
     icon: HomeIcon,
   },
   {
+    title: 'Servers',
+    href: '',
+    icon: ServerIcon,
+    countSql: `SELECT COUNT() FROM system.clusters`,
+    items: [
+      {
+        title: 'Cluster Overview',
+        href: '/clusters',
+        description:
+          'Information about clusters available in the config file and the servers in them',
+        icon: UngroupIcon,
+      },
+      {
+        title: 'Cluster Nodes Status',
+        href: '/cluster-nodes-status',
+        description:
+          'Detailed status of all cluster nodes including CPU, memory, and disk usage',
+        icon: ServerIcon,
+        countSql: `SELECT COUNT() FROM system.clusters`,
+      },
+      {
+        title: 'Cluster Table Status',
+        href: '/cluster-table-status?cluster=cluster',
+        description:
+          'Presence and row-count consistency of tables across replicas',
+        icon: TableIcon,
+      },
+      {
+        title: 'Disks',
+        href: '/disks',
+        description:
+          'The values of disk settings which can be viewed in the table `system.disks`',
+        countSql: `SELECT COUNT() FROM system.disks`,
+        icon: HardDriveIcon,
+      },
+      {
+        title: 'Connections',
+        href: '/charts/connections-http,connections-interserver',
+        description: 'Number of connections over time',
+        icon: UnplugIcon,
+      },
+      {
+        title: 'Zookeeper',
+        href: '/zookeeper?path=/',
+        description:
+          'Exposes data from the Keeper cluster defined in the config',
+        icon: RollerCoasterIcon,
+      },
+    ],
+  },
+  {
     title: 'Tables',
     href: '/tables',
     icon: TableIcon,
@@ -216,6 +267,7 @@ export const menuItemsConfig: MenuItem[] = [
       },
     ],
   },
+  
   {
     title: 'More',
     href: '',
@@ -234,14 +286,6 @@ export const menuItemsConfig: MenuItem[] = [
         description:
           'The values of merge_tree settings (for all MergeTree tables) which can be viewed in the table `system.merge_tree_settings`',
         icon: TableIcon,
-      },
-      {
-        title: 'Disks',
-        href: '/disks',
-        description:
-          'The values of disk settings which can be viewed in the table `system.disks`',
-        countSql: `SELECT COUNT() FROM system.disks`,
-        icon: HardDriveIcon,
       },
       {
         title: 'Backups',
@@ -271,50 +315,6 @@ export const menuItemsConfig: MenuItem[] = [
         description:
           'Custom dashboard for monitoring ClickHouse. You can add your own charts and configure them',
         icon: DashboardIcon,
-      },
-      {
-        title: 'Clusters',
-        href: '/clusters',
-        description:
-          'Information about clusters available in the config file and the servers in them',
-        icon: UngroupIcon,
-        items: [
-          {
-            title: 'Cluster Overview',
-            href: '/clusters',
-            description:
-              'Information about clusters available in the config file and the servers in them',
-            icon: UngroupIcon,
-          },
-          {
-            title: 'Cluster Nodes Status',
-            href: '/cluster-nodes-status',
-            description:
-              'Detailed status of all cluster nodes including CPU, memory, and disk usage',
-            icon: ServerIcon,
-            countSql: `SELECT COUNT() FROM system.clusters`,
-          },
-          {
-            title: 'Cluster Table Status',
-            href: '/cluster-table-status?cluster=cluster',
-            description:
-              'Presence and row-count consistency of tables across replicas',
-            icon: TableIcon,
-          },
-        ],
-      },
-      {
-        title: 'Zookeeper',
-        href: '/zookeeper?path=/',
-        description:
-          'Exposes data from the Keeper cluster defined in the config',
-        icon: RollerCoasterIcon,
-      },
-      {
-        title: 'Connections',
-        href: '/charts/connections-http,connections-interserver',
-        description: 'Number of connections over time',
-        icon: UnplugIcon,
       },
       {
         title: 'Errors',
