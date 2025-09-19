@@ -3,6 +3,8 @@ import { type QueryConfig } from '@/types/query-config'
 
 export type Row = {
   host_name: string
+  host_address: string
+  fqdn: string
   shard_num: number
   replica_num: number
   is_local: number
@@ -10,11 +12,13 @@ export type Row = {
   memory_used: number
   memory_total: number
   memory_usage_percent: number
+  pct_memory_used: number
   readable_memory_used: string
   readable_memory_total: string
   disk_used: number
   disk_total: number
   disk_usage_percent: number
+  pct_disk_used: number
   readable_disk_used: string
   readable_disk_total: string
   cpu_load_1min: number
@@ -67,17 +71,20 @@ export const clusterNodesStatusConfig: QueryConfig = {
     ),
     cluster_info AS (
       SELECT
-        host_name,
-        host_address,
-        shard_num,
-        replica_num,
-        errors_count
-      FROM system.clusters
+        hostName() AS host_name,
+        any(host_name) AS fqdn,
+        any(host_address) AS host_address,
+        any(shard_num) AS shard_num,
+        any(replica_num) AS replica_num,
+        any(errors_count) AS errors_count
+      FROM clusterAllReplicas({cluster:String}, 'system', 'clusters')
       WHERE cluster = {cluster:String}
+      GROUP BY hostName()
     )
     SELECT
-      coalesce(c.host_name, m.host_name) AS host_name,
+      m.host_name AS host_name,
       coalesce(c.host_address, '') AS host_address,
+      coalesce(c.fqdn, m.host_name) AS fqdn,
       coalesce(c.shard_num, 0) AS shard_num,
       coalesce(c.replica_num, 0) AS replica_num,
       (m.host_name = hostName()) AS is_local,
@@ -106,7 +113,7 @@ export const clusterNodesStatusConfig: QueryConfig = {
     LEFT JOIN disk_metrics d USING (host_name)
     LEFT JOIN connection_metrics cn USING (host_name)
     LEFT JOIN cluster_info c USING (host_name)
-    ORDER BY coalesce(c.shard_num, 0), coalesce(c.replica_num, 0), m.host_name
+    ORDER BY shard_num, replica_num, host_name
   `,
   columns: [
     // Node Identity
