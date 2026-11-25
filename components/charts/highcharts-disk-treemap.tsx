@@ -259,10 +259,10 @@ export function HighchartsDiskTreemap({
   const chartOptions: Highcharts.Options = {
     chart: {
       type: 'treemap',
-      height: chartClassName === 'h-64' ? 256 : 600,
+      height: chartClassName === 'h-64' ? 256 : 700,
       backgroundColor: 'transparent',
-      margin: [20, 20, 20, 20],
-      animation: false,
+      margin: [30, 20, 20, 20],
+      animation: true,
     },
     title: {
       text: '',
@@ -290,19 +290,38 @@ export function HighchartsDiskTreemap({
           headers: true,
           enabled: true,
           style: {
-            fontSize: '0.6em',
-            fontWeight: 'normal',
-            textTransform: 'uppercase'
-          }
+            fontSize: '18px',
+            fontWeight: 'bold',
+            textTransform: 'uppercase',
+            color: 'white',
+            textOutline: '2px rgba(0,0,0,0.8)'
+          },
+          padding: 8,
+          verticalAlign: 'top',
+          y: 10
         },
         borderColor: '#333',
-        borderWidth: 1,
+        borderWidth: 2,
+        levelSize: {
+          unit: 'percentage',
+          value: 25
+        }
       }, {
         level: 2, // Table level
         dataLabels: {
           enabled: true,
-        borderWidth: 1,
-        inside: false
+          borderWidth: 1,
+          inside: true,
+          style: {
+            fontSize: '12px',
+            fontWeight: '500',
+            color: 'rgba(255,255,255,0.9)',
+            textOutline: '1px rgba(0,0,0,0.7)'
+          }
+        },
+        colorVariation: {
+          key: 'brightness',
+          to: 0.3
         }
       }],
       data: treemapData,
@@ -329,7 +348,7 @@ export function HighchartsDiskTreemap({
       className={`${className} mb-6`}
       data={rawData}
     >
-      <div className={chartClassName} style={{ minHeight: '640px' }}>
+      <div className={chartClassName} style={{ minHeight: '740px' }}>
         <HighchartsReact
           highcharts={Highcharts}
           options={chartOptions}
